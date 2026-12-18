@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 sensorlar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#e9f0ee; --card:#f8fbfa; --ink:#12201f; --mute:#5d716e; --line:#cddad7;
+  --a:#0e7c86; --b:#c9801a; --c:#b8234f;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0f1a19; --card:#162423; --ink:#e6f0ee; --mute:#8aa19e; --line:#26403d; --a:#3cc3cf; --b:#f0a93f; --c:#ff6b8f; }
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Bricolage Grotesque",system-ui,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;padding:clamp(16px,4vw,48px)}
+.wrap{max-width:1040px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+h1{font-size:clamp(24px,4vw,34px);font-weight:800;letter-spacing:-.02em}
+.status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
+.dot{width:10px;height:10px;border-radius:50%;background:#999}
+.status.on .dot{background:#1fa971;box-shadow:0 0 0 4px #1fa97133}
+.status.off .dot{background:#d33}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:26px;border-top:6px solid var(--accent)}
+.card h2{font-size:15px;font-weight:600;color:var(--mute);margin-bottom:4px}
+.card .sub{font-size:13px;color:var(--mute);margin-bottom:22px}
+.row{display:flex;align-items:baseline;gap:10px}
+.label{font-size:14px;color:var(--mute);width:84px;flex:none}
+.val{font-size:clamp(46px,8vw,64px);font-weight:800;letter-spacing:-.04em;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums}
+.val small{font-size:.38em;font-weight:600;margin-left:3px}
+.val.sec{font-size:36px;color:var(--ink)}
+.bar{height:8px;border-radius:8px;background:var(--line);margin:10px 0 22px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:8px;transition:width .6s}
+.scale{position:relative;height:10px;border-radius:10px;margin:22px 0 6px;background:linear-gradient(90deg,#3b82c4 0 20%,#1fa971 20% 55%,#e0a020 55% 75%,#c0392b 75%)}
+.scale i{position:absolute;top:-6px;width:4px;height:22px;background:var(--ink);border-radius:3px;left:0;transition:left .6s}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.state{margin-top:16px;font-weight:600;font-size:15px}
+footer{margin-top:22px;font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ESP32 sensorlar</h1>
+    <div class="status" id="status"><span class="dot"></span><span id="stxt">Ulanmoqda…</span></div>
+  </header>
+
+  <main class="grid">
+    <section class="card" style="--accent:var(--a)">
+      <h2>DHT22 №1</h2><div class="sub">GPIO 4</div>
+      <div class="row"><span class="label">Temp:</span><span class="val" id="t1">--</span></div>
+      <div class="bar"><i id="tb1"></i></div>
+      <div class="row"><span class="label">Hum:</span><span class="val sec" id="h1">--</span></div>
+    </section>
+
+    <section class="card" style="--accent:var(--b)">
+      <h2>DHT22 №2</h2><div class="sub">GPIO 5</div>
+      <div class="row"><span class="label">Temp:</span><span class="val" id="t2">--</span></div>
+      <div class="bar"><i id="tb2"></i></div>
+      <div class="row"><span class="label">Hum:</span><span class="val sec" id="h2">--</span></div>
+    </section>
+
+    <section class="card" style="--accent:var(--c)">
+      <h2>DS18B20</h2><div class="sub">GPIO 15</div>
+      <div class="row"><span class="label">Human temp:</span><span class="val" id="bt">--</span></div>
+      <div class="scale"><i id="bm"></i></div>
+      <div class="ticks"><span>34°</span><span>36°</span><span>38°</span><span>40°</span><span>42°</span></div>
+      <div class="state" id="bs"></div>
+    </section>
+  </main>
+
+  <footer id="upd">Oxirgi yangilanish: —</footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, d="--") => v == null ? d : v.toFixed(1);
+const pct = (v, lo, hi) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+
+function setT(el, bar, t){
+  $(el).innerHTML = t == null ? "--" : fmt(t) + "<small>°C</small>";
+  $(bar).style.width = t == null ? "0" : pct(t, -10, 50) + "%";
+}
+
+async function load(){
+  try{
+    const r = await fetch("/api/data", {cache:"no-store"});
+    const d = await r.json();
+    if(!d) throw 0;
+    setT("t1","tb1",d.dht1.t); setT("t2","tb2",d.dht2.t);
+    $("h1").innerHTML = d.dht1.h == null ? "--" : fmt(d.dht1.h) + "<small>%</small>";
+    $("h2").innerHTML = d.dht2.h == null ? "--" : fmt(d.dht2.h) + "<small>%</small>";
+
+    const b = d.body.t;
+    $("bt").innerHTML = b == null ? "--" : fmt(b) + "<small>°C</small>";
+    $("bm").style.left = b == null ? "0" : `calc(${pct(b,34,42)}% - 2px)`;
+    $("bs").textContent = b == null ? "" : b < 35.5 ? "Past" : b <= 37.5 ? "Me'yorda" : b <= 38.5 ? "Biroz yuqori" : "Yuqori harorat";
+
+    const age = (Date.now() - d.ts) / 1000;
+    const on = age < 60;
+    $("status").className = "status " + (on ? "on" : "off");
+    $("stxt").textContent = on ? "Onlayn" : "Oflayn";
+    $("upd").textContent = "Oxirgi yangilanish: " + new Date(d.ts).toLocaleTimeString("uz-UZ");
+  }catch(e){
+    $("status").className = "status off";
+    $("stxt").textContent = "Ma'lumot yo'q";
+  }
+}
+load(); setInterval(load, 5000);
+</script>
+</body>
+</html>
